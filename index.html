@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bicycle Registry</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Simple animation for new items */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .new-item {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-4xl">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-900">Bicycle Registry</h1>
+            <p class="text-gray-600 mt-2">Log bicycle serial numbers and features to keep a secure, accessible record.</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- Registration Form -->
+            <div class="bg-white p-6 rounded-lg shadow-md">
+                <h2 class="text-2xl font-semibold mb-4 border-b pb-3">Register a New Bicycle</h2>
+                <form id="bicycle-form" class="space-y-4">
+                    <div>
+                        <label for="serial-number" class="block text-sm font-medium text-gray-700">Serial Number*</label>
+                        <input type="text" id="serial-number" name="serial-number" required class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="e.g., F123456789">
+                    </div>
+                    <div>
+                        <label for="make" class="block text-sm font-medium text-gray-700">Make</label>
+                        <input type="text" id="make" name="make" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="e.g., Trek, Specialized">
+                    </div>
+                    <div>
+                        <label for="model" class="block text-sm font-medium text-gray-700">Model</label>
+                        <input type="text" id="model" name="model" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="e.g., Domane, Allez">
+                    </div>
+                     <div>
+                        <label for="color" class="block text-sm font-medium text-gray-700">Primary Color</label>
+                        <input type="text" id="color" name="color" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="e.g., Red, Blue/White">
+                    </div>
+                    <div>
+                        <label for="features" class="block text-sm font-medium text-gray-700">Distinctive Features</label>
+                        <textarea id="features" name="features" rows="3" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="e.g., Carbon fiber frame, custom handlebars, small dent on top tube."></textarea>
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="submit" class="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                            Add to Registry
+                        </button>
+                    </div>
+                </form>
+                <div id="status-message" class="mt-4 text-sm"></div>
+            </div>
+
+            <!-- Registered Bicycles List -->
+            <div class="bg-white p-6 rounded-lg shadow-md">
+                <h2 class="text-2xl font-semibold mb-4 border-b pb-3">Registered Bicycles</h2>
+                <div id="bicycle-list" class="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
+                    <!-- Bicycles will be dynamically inserted here -->
+                     <p id="loading-state" class="text-gray-500">Loading registry...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- User ID display -->
+        <footer class="text-center mt-8">
+            <p class="text-xs text-gray-500">Your User ID (for collaboration): <span id="user-id" class="font-mono bg-gray-200 p-1 rounded"></span></p>
+        </footer>
+    </div>
+
+    <script type="module">
+        // --- Firebase Imports ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase Configuration and Initialization ---
+        // These global variables are provided by the environment.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-bicycle-app';
+        let firebaseConfig;
+        try {
+            firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { apiKey: "DEMO", authDomain: "DEMO", projectId: "DEMO" };
+        } catch (e) {
+            console.error("Firebase config parsing error", e);
+            firebaseConfig = { apiKey: "DEMO", authDomain: "DEMO", projectId: "DEMO" }; // Fallback
+        }
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // --- App State ---
+        let currentUserId = null;
+        
+        // --- DOM Element References ---
+        const bicycleForm = document.getElementById('bicycle-form');
+        const bicycleList = document.getElementById('bicycle-list');
+        const statusMessage = document.getElementById('status-message');
+        const loadingState = document.getElementById('loading-state');
+        const userIdDisplay = document.getElementById('user-id');
+
+        // --- Authentication ---
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                currentUserId = user.uid;
+                userIdDisplay.textContent = currentUserId;
+                console.log("User authenticated with UID:", currentUserId);
+                // Once authenticated, we can listen for data
+                listenForBicycles();
+            } else {
+                console.log("No user signed in. Attempting to sign in.");
+                try {
+                     if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Error during sign-in:", error);
+                    statusMessage.textContent = "Error: Could not connect to the database.";
+                    statusMessage.className = "text-red-500";
+                }
+            }
+        });
+
+        // --- Firestore Logic ---
+        const BICYCLES_COLLECTION_PATH = `/artifacts/${appId}/public/data/bicycles`;
+
+        // Function to listen for real-time updates
+        function listenForBicycles() {
+            const bicyclesCollection = collection(db, BICYCLES_COLLECTION_PATH);
+            const q = query(bicyclesCollection); // No ordering needed, will sort in JS if required.
+
+            onSnapshot(q, (snapshot) => {
+                loadingState.style.display = 'none';
+                if (snapshot.empty) {
+                    bicycleList.innerHTML = '<p class="text-gray-500">No bicycles have been registered yet.</p>';
+                    return;
+                }
+                
+                const bikes = [];
+                snapshot.forEach(doc => {
+                    bikes.push({ id: doc.id, ...doc.data() });
+                });
+
+                // Sort by timestamp, newest first.
+                bikes.sort((a, b) => b.timestamp?.toMillis() - a.timestamp?.toMillis());
+                
+                renderBicycleList(bikes);
+
+            }, (error) => {
+                console.error("Error fetching bicycles: ", error);
+                bicycleList.innerHTML = '<p class="text-red-500">Error loading bicycle data.</p>';
+            });
+        }
+
+        // Function to render the list of bicycles
+        function renderBicycleList(bikes) {
+            bicycleList.innerHTML = ''; // Clear the list
+            bikes.forEach(bike => {
+                const card = document.createElement('div');
+                card.className = 'p-4 border rounded-lg bg-gray-50 new-item';
+                
+                let featuresHTML = bike.features ? `<p class="text-sm text-gray-600 mt-2"><strong>Features:</strong> ${escapeHTML(bike.features)}</p>` : '';
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <h3 class="font-bold text-lg text-indigo-700">${escapeHTML(bike.serialNumber)}</h3>
+                            <p class="text-sm text-gray-800">${escapeHTML(bike.make || 'N/A')} - ${escapeHTML(bike.model || 'N/A')}</p>
+                        </div>
+                        <span class="text-xs font-mono text-gray-500">${escapeHTML(bike.color || 'N/A')}</span>
+                    </div>
+                    ${featuresHTML}
+                    <p class="text-xs text-gray-400 mt-2">Registered by: <span class="font-mono">${bike.ownerId.substring(0,8)}...</span></p>
+                `;
+                bicycleList.appendChild(card);
+            });
+        }
+
+        // --- Form Handling ---
+        bicycleForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            if (!currentUserId) {
+                showStatus("Error: You must be signed in to register a bicycle.", false);
+                return;
+            }
+
+            const serialNumber = bicycleForm['serial-number'].value.trim();
+            const make = bicycleForm['make'].value.trim();
+            const model = bicycleForm['model'].value.trim();
+            const color = bicycleForm['color'].value.trim();
+            const features = bicycleForm['features'].value.trim();
+
+            if (!serialNumber) {
+                showStatus("Serial number is required.", false);
+                return;
+            }
+
+            try {
+                const bicyclesCollection = collection(db, BICYCLES_COLLECTION_PATH);
+                await addDoc(bicyclesCollection, {
+                    serialNumber,
+                    make,
+                    model,
+                    color,
+                    features,
+                    ownerId: currentUserId,
+                    timestamp: serverTimestamp()
+                });
+                
+                showStatus("Bicycle successfully registered!", true);
+                bicycleForm.reset();
+            } catch (error) {
+                console.error("Error adding document: ", error);
+                showStatus("Failed to register bicycle. Please try again.", false);
+            }
+        });
+
+        // --- Utility Functions ---
+        function showStatus(message, isSuccess) {
+            statusMessage.textContent = message;
+            statusMessage.className = isSuccess ? 'text-green-600' : 'text-red-600';
+            setTimeout(() => {
+                statusMessage.textContent = '';
+            }, 4000);
+        }
+
+        function escapeHTML(str) {
+            const p = document.createElement('p');
+            p.textContent = str;
+            return p.innerHTML;
+        }
+
+    </script>
+</body>
+</html>
